@@ -1,4 +1,10 @@
-import type { AuditEntry, Dose, Medication } from "../types";
+import type {
+  AppNotification,
+  AuditEntry,
+  Dose,
+  Medication,
+  Profile,
+} from "../types";
 
 /**
  * Contrato que cumplen los dos drivers (Google Sheets y archivo local).
@@ -11,14 +17,25 @@ import type { AuditEntry, Dose, Medication } from "../types";
 export interface Store {
   readonly driver: "sheets" | "local";
 
+  /** Una sola fila en la demo, pero se lee como lista para no inventar un caso especial. */
+  listProfiles(): Promise<Profile[]>;
+  insertProfiles(items: Profile[]): Promise<void>;
+  updateProfiles(items: Profile[]): Promise<void>;
+
   listMedications(): Promise<Medication[]>;
   insertMedications(items: Medication[]): Promise<void>;
   /** Reemplaza filas existentes, casando por `id`. */
   updateMedications(items: Medication[]): Promise<void>;
+  deleteMedications(ids: string[]): Promise<void>;
 
   listDoses(): Promise<Dose[]>;
   insertDoses(items: Dose[]): Promise<void>;
   updateDoses(items: Dose[]): Promise<void>;
+  /** Borra filas por `id`. Necesario para regenerar dosis al editar. */
+  deleteDoses(ids: string[]): Promise<void>;
+
+  listNotifications(): Promise<AppNotification[]>;
+  insertNotifications(items: AppNotification[]): Promise<void>;
 
   listAudit(): Promise<AuditEntry[]>;
   insertAudit(items: AuditEntry[]): Promise<void>;

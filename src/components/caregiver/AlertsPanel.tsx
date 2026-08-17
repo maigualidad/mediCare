@@ -55,7 +55,9 @@ export function AlertsPanel({ alerts }: { alerts: Alert[] }) {
       </button>
 
       {open ? (
-        <div className="absolute inset-0 z-20 flex justify-end bg-[rgba(27,27,47,.28)]">
+        // En teléfono cubre la pantalla; en escritorio, sólo el área de
+        // contenido, para que la navegación lateral siga a la vista.
+        <div className="fixed inset-0 z-40 flex justify-end bg-[rgba(27,27,47,.28)] md:absolute md:z-20">
           <button
             type="button"
             aria-label="Cerrar alertas"
@@ -66,7 +68,7 @@ export function AlertsPanel({ alerts }: { alerts: Alert[] }) {
             role="dialog"
             aria-modal="true"
             aria-label="Centro de alertas"
-            className="relative flex h-full w-[400px] max-w-[88%] flex-col gap-[20px] overflow-auto border-l border-line bg-white p-[28px] shadow-drawer"
+            className="relative flex h-full w-[400px] max-w-[90%] flex-col gap-[20px] overflow-auto border-l border-line bg-white p-[20px] shadow-drawer md:max-w-[88%] md:p-[28px]"
           >
             <div className="flex items-start justify-between gap-[16px]">
               <div>
@@ -152,7 +154,7 @@ function AlertCard({
                   onResolve();
                 })
               }
-              className="rounded-xs bg-indigo-primary px-[14px] py-[9px] text-[12.5px] font-semibold text-white disabled:opacity-50"
+              className="min-h-[44px] rounded-xs bg-indigo-primary px-[14px] text-[12.5px] font-semibold text-white disabled:opacity-50 md:min-h-0 md:py-[9px]"
             >
               {pending ? "Guardando…" : "Marcar tomada"}
             </button>
@@ -160,7 +162,7 @@ function AlertCard({
           <button
             type="button"
             onClick={onResolve}
-            className="rounded-xs border border-line-strong bg-white px-[14px] py-[9px] text-[12.5px] font-medium text-ink-3"
+            className="min-h-[44px] rounded-xs border border-line-strong bg-white px-[14px] text-[12.5px] font-medium text-ink-3 md:min-h-0 md:py-[9px]"
           >
             Resolver
           </button>

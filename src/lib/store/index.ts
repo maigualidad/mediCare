@@ -19,16 +19,37 @@ export function getStore(): Store {
 
   const config = readSheetsConfig();
   instance = config ? new SheetsStore(config) : new LocalStore();
+  announce(instance.driver);
+  return instance;
+}
 
-  if (process.env.NODE_ENV !== "production") {
-    console.log(
-      instance.driver === "sheets"
-        ? "[MediControl] Persistiendo en Google Sheets."
-        : "[MediControl] Persistiendo en .data/medicontrol.json (Sheets sin configurar).",
-    );
+/**
+ * Deja claro en la consola dónde está guardando.
+ *
+ * El caso que importa es el del medio: tener cargado el ID de la planilla
+ * pero no las credenciales. Sin este aviso, la app cae al archivo local en
+ * silencio y da la impresión de estar escribiendo en Sheets cuando no lo hace
+ * — que es exactamente el momento en que uno cree que ya terminó el setup.
+ */
+function announce(driver: Store["driver"]): void {
+  if (driver === "sheets") {
+    console.log("[MediControl] Persistiendo en Google Sheets.");
+    return;
   }
 
-  return instance;
+  if (process.env.GOOGLE_SHEETS_SPREADSHEET_ID?.trim()) {
+    console.warn(
+      "[MediControl] ATENCIÓN: hay una planilla configurada, pero faltan las " +
+        "credenciales de la service account. Estoy guardando en " +
+        ".data/medicontrol.json, NO en Google Sheets. Completá " +
+        "GOOGLE_SERVICE_ACCOUNT_JSON en .env.local (ver README).",
+    );
+    return;
+  }
+
+  console.log(
+    "[MediControl] Persistiendo en .data/medicontrol.json (Sheets sin configurar).",
+  );
 }
 
 export type { Store };

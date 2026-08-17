@@ -23,7 +23,7 @@ export function RestockButton({
         type="button"
         onClick={() => setOpen(true)}
         aria-label={`Reponer stock de ${medicationName}`}
-        className="whitespace-nowrap rounded-xs border border-indigo-border bg-white px-[14px] py-[10px] text-[12.5px] font-semibold text-indigo-primary hover:bg-indigo-soft"
+        className="min-h-[44px] whitespace-nowrap rounded-xs border border-indigo-border bg-white px-[14px] text-[12.5px] font-semibold text-indigo-primary hover:bg-indigo-soft md:min-h-0 md:py-[10px]"
       >
         Reponer
       </button>

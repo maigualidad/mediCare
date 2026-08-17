@@ -86,9 +86,11 @@ export function PatientScreen({
   };
 
   return (
-    <div className="page-gradient min-h-screen px-[28px] pb-[48px] pt-[32px]">
-      <div className="mx-auto max-w-[900px] overflow-hidden rounded-6xl bg-white shadow-shell">
-        <header className="flex flex-wrap items-center justify-between gap-[16px] border-b border-line px-[34px] py-[26px]">
+    // En el teléfono la pantalla va de borde a borde: es el dispositivo real
+    // del producto y cada píxel de ancho es tipografía que se puede agrandar.
+    <div className="page-gradient min-h-screen md:px-[28px] md:pb-[48px] md:pt-[32px]">
+      <div className="mx-auto max-w-[900px] overflow-hidden bg-white md:rounded-6xl md:shadow-shell">
+        <header className="flex flex-wrap items-center justify-between gap-[14px] border-b border-line px-[20px] py-[18px] md:gap-[16px] md:px-[34px] md:py-[26px]">
           <div className="flex items-center gap-[14px]">
             <div
               role="img"
@@ -119,7 +121,7 @@ export function PatientScreen({
           </div>
         </header>
 
-        <main className="flex flex-col gap-[24px] px-[34px] pb-[34px] pt-[30px]">
+        <main className="flex flex-col gap-[22px] px-[20px] pb-[28px] pt-[24px] md:gap-[24px] md:px-[34px] md:pb-[34px] md:pt-[30px]">
           {confirmedPhrase ? (
             <ConfirmedState
               patientName={patientName}
@@ -150,14 +152,14 @@ export function PatientScreen({
                 // RF-3.6: lista informativa, sin ninguna acción.
                 <div
                   key={dose.id}
-                  className="flex flex-wrap items-center gap-[18px] rounded-xl border border-line bg-surface-2 px-[22px] py-[18px]"
+                  className="flex flex-wrap items-center gap-[16px] rounded-xl border border-line bg-surface-2 px-[18px] py-[16px] md:gap-[18px] md:px-[22px] md:py-[18px]"
                 >
                   <MedThumb
                     size={54}
                     radius={16}
                     alt={`Foto de ${medicationTitle(dose.medication)}`}
                   />
-                  <div className="min-w-0 flex-[1_1_200px]">
+                  <div className="min-w-0 flex-[1_1_120px]">
                     <div
                       className="font-semibold text-ink"
                       style={{ fontSize: px(18) }}
@@ -215,7 +217,7 @@ function PendingState({
 
   return (
     <div className="flex flex-col gap-[22px]">
-      <div className="relative flex flex-wrap items-center gap-[24px] overflow-hidden rounded-4xl bg-indigo-primary px-[28px] py-[26px]">
+      <div className="relative flex flex-wrap items-center gap-[20px] overflow-hidden rounded-4xl bg-indigo-primary px-[22px] py-[22px] md:gap-[24px] md:px-[28px] md:py-[26px]">
         <div
           aria-hidden
           className="absolute -right-[70px] -top-[80px] h-[230px] w-[230px] rounded-full bg-white/8"
@@ -259,7 +261,9 @@ function PendingState({
                 style={{ fontSize: px(many ? 16 : 19) }}
               >
                 {medicationQuantity(dose.medication) ?? "1 comprimido"}
-                {dose.medication.instructions
+                {/* Con una sola dosis la indicación va en el chip de abajo;
+                    agregarla acá también la repetía en pantalla. */}
+                {many && dose.medication.instructions
                   ? ` · ${dose.medication.instructions}`
                   : ""}
               </div>

@@ -6,7 +6,9 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
-    "lint": "next lint"
+    "lint": "next lint",
+    "check:sheets": "node --env-file-if-exists=.env.local scripts/check-sheets.mjs",
+    "setup:sheets": "node scripts/setup-sheets.mjs"
   },
   "dependencies": {
     "google-auth-library": "^11.0.2",

@@ -9,17 +9,34 @@ import {
   todayISO,
   weekdayOf,
 } from "./dates";
-import { medicationTitle } from "./display";
-import { buildSeedMedications, SEED_HISTORY_DAYS } from "./seed";
+import {
+  caregiverFirstName,
+  medicationTitle,
+  patientFirstName,
+} from "./display";
+import {
+  MAX_STAGE,
+  notificationBody,
+  stepFor,
+} from "./escalation";
+import {
+  buildSeedMedications,
+  buildSeedProfile,
+  generateLinkCode,
+  LINK_CODE_HOURS,
+  SEED_HISTORY_DAYS,
+} from "./seed";
 import { compareSlots, SLOT_ORDER, SLOT_TIME } from "./slots";
 import { getStore } from "./store";
 import { newId } from "./store/driver";
 import type {
   Actor,
+  AppNotification,
   AuditEntry,
   Dose,
   DoseWithMedication,
   Medication,
+  Profile,
   Slot,
 } from "./types";
 
@@ -43,8 +60,10 @@ export const LOW_STOCK_DAYS = 5;
 
 export interface AppState {
   today: string;
+  profile: Profile;
   medications: Medication[];
   doses: Dose[];
+  notifications: AppNotification[];
 }
 
 // --- Programación -----------------------------------------------------------
@@ -86,6 +105,7 @@ function makeDose(med: Medication, dateISO: string, slot: Slot): Dose {
     confirmedBy: null,
     snoozeCount: 0,
     snoozedUntil: null,
+    escalationStage: 0,
   };
 }
 
@@ -126,9 +146,9 @@ function materializeFor(
  * se marca como omitido (RF-4.4).
  *
  * Sólo alcanza a días anteriores a hoy. Dentro del día en curso, marcar
- * omitida es trabajo del motor de escalamiento, que esta demo no incluye:
- * dar por omitida una dosis de las 14:00 a las 15:01 sin haber mandado ni un
- * recordatorio sería mentirle al cuidador.
+ * omitida es trabajo del escalamiento (`advanceEscalation`): dar por omitida
+ * una dosis de las 14:00 a las 15:01 sin haber mandado ni un recordatorio
+ * sería mentirle al cuidador.
  */
 function sweepClosedDays(doses: Dose[], today: string): Dose[] {
   return doses
@@ -236,10 +256,18 @@ async function loadStateInner(now: Date): Promise<AppState> {
   const store = getStore();
   const today = todayISO(now);
 
-  let [medications, doses] = await Promise.all([
+  let [profiles, medications, doses, notifications] = await Promise.all([
+    store.listProfiles(),
     store.listMedications(),
     store.listDoses(),
+    store.listNotifications(),
   ]);
+
+  let profile = profiles[0];
+  if (!profile) {
+    profile = buildSeedProfile(now);
+    await store.insertProfiles([profile]);
+  }
 
   if (medications.length === 0) {
     medications = buildSeedMedications(now);
@@ -262,7 +290,7 @@ async function loadStateInner(now: Date): Promise<AppState> {
     doses = doses.map((dose) => byId.get(dose.id) ?? dose);
   }
 
-  return { today, medications, doses };
+  return { today, profile, medications, doses, notifications };
 }
 
 export function joinDoses(
@@ -440,6 +468,327 @@ export async function createMedication(
   });
 
   return medication;
+}
+
+/**
+ * Deja las dosis de hoy en línea con cómo quedó el tratamiento.
+ *
+ * PRD §10: al editar un tratamiento a mitad del día, las dosis ya confirmadas
+ * quedan intactas y sólo se regeneran las futuras. Por eso se borran las
+ * pendientes de hoy y se vuelven a crear desde la definición nueva: lo que la
+ * paciente ya confirmó es historia y no se toca ni se recalcula.
+ *
+ * Los días anteriores no se miran: el historial tiene que ser inmune a los
+ * cambios posteriores del tratamiento.
+ */
+async function reconcileToday(
+  medication: Medication,
+  now: Date,
+): Promise<void> {
+  const store = getStore();
+  const today = todayISO(now);
+  const doses = await store.listDoses();
+
+  const mine = doses.filter(
+    (dose) => dose.medicationId === medication.id && dose.date === today,
+  );
+
+  const stale = mine.filter((dose) => dose.status === "pending");
+  if (stale.length > 0) await store.deleteDoses(stale.map((dose) => dose.id));
+
+  const kept = doses.filter((dose) => !stale.some((s) => s.id === dose.id));
+  const created = materializeFor(today, [medication], kept);
+  if (created.length > 0) await store.insertDoses(created);
+}
+
+/** RF-2.7 — editar un tratamiento. */
+export async function updateMedication(
+  medicationId: string,
+  input: NewMedicationInput,
+  now: Date = new Date(),
+): Promise<Medication> {
+  const store = getStore();
+  const state = await loadState(now);
+  const current = state.medications.find((med) => med.id === medicationId);
+  if (!current) throw new Error("No existe ese medicamento.");
+
+  const updated: Medication = { ...current, ...input };
+  await store.updateMedications([updated]);
+  await reconcileToday(updated, now);
+
+  await audit({
+    actor: "caregiver",
+    action: "medication.updated",
+    entityType: "medication",
+    entityId: updated.id,
+    detail: describeChanges(current, updated),
+  });
+
+  return updated;
+}
+
+/** Resume en una línea qué cambió, para que el audit log sirva de algo. */
+function describeChanges(before: Medication, after: Medication): string {
+  const changes: string[] = [];
+  if (before.name !== after.name || before.dose !== after.dose || before.unit !== after.unit) {
+    changes.push(`${medicationTitle(before)} → ${medicationTitle(after)}`);
+  }
+  if (before.slots.join(",") !== after.slots.join(",")) {
+    changes.push(`franjas ${before.slots.join("/")} → ${after.slots.join("/")}`);
+  }
+  if (before.frequency !== after.frequency || before.frequencyConfig !== after.frequencyConfig) {
+    changes.push("frecuencia");
+  }
+  if (before.instructions !== after.instructions) changes.push("indicación");
+  if (before.stockQty !== after.stockQty) {
+    changes.push(`stock ${before.stockQty} → ${after.stockQty}`);
+  }
+  if (before.endDate !== after.endDate) changes.push("fecha de fin");
+
+  return changes.length > 0
+    ? `Editado: ${changes.join("; ")}.`
+    : `Editado ${medicationTitle(after)} sin cambios de valor.`;
+}
+
+/**
+ * RF-2.7 — pausar o reanudar.
+ *
+ * Pausar no borra nada del historial: sólo deja de generar dosis y saca de
+ * pantalla las que quedaban pendientes hoy, para que la paciente no vea una
+ * toma que el cuidador ya decidió suspender.
+ */
+export async function setMedicationActive(
+  medicationId: string,
+  active: boolean,
+  now: Date = new Date(),
+): Promise<void> {
+  const store = getStore();
+  const state = await loadState(now);
+  const current = state.medications.find((med) => med.id === medicationId);
+  if (!current) throw new Error("No existe ese medicamento.");
+  if (current.active === active) return;
+
+  const updated: Medication = { ...current, active };
+  await store.updateMedications([updated]);
+  await reconcileToday(updated, now);
+
+  await audit({
+    actor: "caregiver",
+    action: active ? "medication.resumed" : "medication.paused",
+    entityType: "medication",
+    entityId: updated.id,
+    detail: `${active ? "Reanudado" : "Pausado"} ${medicationTitle(updated)}.`,
+  });
+}
+
+/**
+ * RF-2.7 — eliminar un tratamiento.
+ *
+ * Se lleva el historial del medicamento con él. Es deliberado: dejar las
+ * dosis huérfanas las volvería invisibles en la app pero seguirían ocupando
+ * la planilla, que es peor que borrarlas. Quien quiera conservar el registro
+ * tiene "pausar".
+ */
+export async function deleteMedication(
+  medicationId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const store = getStore();
+  const state = await loadState(now);
+  const medication = state.medications.find((med) => med.id === medicationId);
+  if (!medication) throw new Error("No existe ese medicamento.");
+
+  const doseIds = state.doses
+    .filter((dose) => dose.medicationId === medicationId)
+    .map((dose) => dose.id);
+
+  if (doseIds.length > 0) await store.deleteDoses(doseIds);
+  await store.deleteMedications([medicationId]);
+
+  await audit({
+    actor: "caregiver",
+    action: "medication.deleted",
+    entityType: "medication",
+    entityId: medicationId,
+    detail: `Eliminado ${medicationTitle(medication)} y ${doseIds.length} ${
+      doseIds.length === 1 ? "dosis" : "dosis"
+    } de su historial.`,
+  });
+}
+
+/**
+ * Avanza una dosis un paso del escalamiento (E4).
+ *
+ * En el producto real esto lo dispara un job persistente que corre cada
+ * minuto y compara la hora contra `scheduled_time` — el componente que el
+ * PRD marca como crítico (RNF-4.2). Acá lo dispara el cuidador desde el
+ * simulador: la lógica y el registro son los mismos, lo único que falta es
+ * el reloj que lo llame solo.
+ *
+ * Los avisos se registran, no se envían: no hay push ni SMS conectados. La
+ * columna `simulated` de la tabla lo deja explícito.
+ */
+export async function advanceEscalation(
+  doseId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const store = getStore();
+  const state = await loadState(now);
+
+  const dose = state.doses.find((d) => d.id === doseId);
+  if (!dose) throw new Error("No existe esa dosis.");
+
+  // Una dosis confirmada corta la cadena: no se le avisa nada a nadie.
+  if (dose.status === "taken" || dose.status === "late") return;
+  if (dose.escalationStage >= MAX_STAGE) return;
+
+  const step = stepFor(dose.escalationStage + 1);
+  if (!step) return;
+
+  const medication = state.medications.find((m) => m.id === dose.medicationId);
+  if (!medication) throw new Error("La dosis no tiene medicamento asociado.");
+
+  const patientName = patientFirstName(state.profile);
+  const caregiverName = caregiverFirstName(state.profile);
+  const title = medicationTitle(medication);
+
+  await store.insertNotifications(
+    step.sends.map((send) => ({
+      id: newId("ntf"),
+      doseId: dose.id,
+      createdAt: now.toISOString(),
+      channel: send.channel,
+      recipient: send.recipient,
+      body: notificationBody(
+        send.channel,
+        patientName,
+        caregiverName,
+        title,
+        dose.scheduledTime,
+        step.stage,
+      ),
+      simulated: true,
+    })),
+  );
+
+  // RF-4.4 — al llegar al último paso la dosis queda omitida.
+  const updated: Dose = {
+    ...dose,
+    escalationStage: step.stage,
+    status: step.stage >= MAX_STAGE ? "missed" : dose.status,
+  };
+  await store.updateDoses([updated]);
+
+  await audit({
+    actor: "caregiver",
+    action:
+      step.stage >= MAX_STAGE ? "dose.missed" : "notification.sent",
+    entityType: "dose",
+    entityId: dose.id,
+    detail: `${step.label} · ${title} de las ${dose.scheduledTime}.`,
+  });
+}
+
+export interface ProfileInput {
+  caregiverName: string;
+  caregiverEmail: string;
+  caregiverPhone: string;
+  patientName: string;
+  patientBirthDate: string;
+  patientPhone: string;
+  timezone: string;
+}
+
+/**
+ * Guarda la configuración inicial (RF-1.2).
+ *
+ * La contraseña del paso 1 se muestra en pantalla por fidelidad al diseño
+ * pero no llega hasta acá y no se persiste. Escribir credenciales en una
+ * planilla de Google —en claro, y en un documento compartido por link— es
+ * exactamente el tipo de cosa que no se arregla después. La demo no tiene
+ * login, así que tampoco hace falta.
+ */
+export async function saveProfile(
+  input: ProfileInput,
+  now: Date = new Date(),
+): Promise<Profile> {
+  const store = getStore();
+  const state = await loadState(now);
+
+  const profile: Profile = { ...state.profile, ...input };
+  await store.updateProfiles([profile]);
+
+  await audit({
+    actor: "caregiver",
+    action: "profile.updated",
+    entityType: "profile",
+    entityId: profile.id,
+    detail: `Configuración de ${profile.caregiverName} y ${profile.patientName}.`,
+  });
+
+  return profile;
+}
+
+export type LinkResult =
+  | { ok: true }
+  | { ok: false; reason: "wrong" | "expired" };
+
+/**
+ * Vincula el dispositivo con el código de 6 dígitos (RF-1.4).
+ *
+ * La comparación pasa por el servidor a propósito: mandar el código al
+ * navegador para validarlo ahí lo dejaría a la vista de cualquiera que abra
+ * el código fuente de la página.
+ */
+export async function verifyLinkCode(
+  code: string,
+  now: Date = new Date(),
+): Promise<LinkResult> {
+  const state = await loadState(now);
+
+  if (code !== state.profile.linkCode) return { ok: false, reason: "wrong" };
+
+  const expiresAt = Date.parse(state.profile.linkCodeExpiresAt);
+  if (Number.isFinite(expiresAt) && now.getTime() > expiresAt) {
+    return { ok: false, reason: "expired" };
+  }
+
+  await audit({
+    actor: "patient",
+    action: "device.linked",
+    entityType: "profile",
+    entityId: state.profile.id,
+    detail: "Dispositivo vinculado con el código de 6 dígitos.",
+  });
+
+  return { ok: true };
+}
+
+/** RF-1.3 — "Generar uno nuevo". El anterior deja de servir en el acto. */
+export async function regenerateLinkCode(
+  now: Date = new Date(),
+): Promise<Profile> {
+  const store = getStore();
+  const state = await loadState(now);
+
+  const profile: Profile = {
+    ...state.profile,
+    linkCode: generateLinkCode(),
+    linkCodeExpiresAt: new Date(
+      now.getTime() + LINK_CODE_HOURS * 3600 * 1000,
+    ).toISOString(),
+  };
+  await store.updateProfiles([profile]);
+
+  await audit({
+    actor: "caregiver",
+    action: "profile.link_code_regenerated",
+    entityType: "profile",
+    entityId: profile.id,
+    detail: "Se generó un código de vinculación nuevo.",
+  });
+
+  return profile;
 }
 
 /** RF-7.4 — registrar una reposición de stock. */

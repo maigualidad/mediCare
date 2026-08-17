@@ -1,6 +1,12 @@
 import { JWT } from "google-auth-library";
 
-import type { AuditEntry, Dose, Medication } from "../types";
+import type {
+  AppNotification,
+  AuditEntry,
+  Dose,
+  Medication,
+  Profile,
+} from "../types";
 import type { Store } from "./driver";
 import {
   auditFromRow,
@@ -10,6 +16,10 @@ import {
   HEADERS,
   medicationFromRow,
   medicationToRow,
+  notificationFromRow,
+  notificationToRow,
+  profileFromRow,
+  profileToRow,
   TABS,
   type TabName,
 } from "./schema";
@@ -28,6 +38,27 @@ import {
 
 const SCOPES = ["https://www.googleapis.com/auth/spreadsheets"];
 const API = "https://sheets.googleapis.com/v4/spreadsheets";
+
+/**
+ * Reintentos ante fallas pasajeras.
+ *
+ * Sheets limita a 60 requests por minuto por usuario, y cada carga de página
+ * gasta dos o tres. Durante una demo, unos clicks rápidos alcanzan para tocar
+ * el techo — y un 429 sin reintento deja la pantalla en blanco justo cuando
+ * hay alguien mirando.
+ */
+const MAX_ATTEMPTS = 3;
+const BACKOFF_MS = 400;
+
+const TRANSIENT = new Set([403, 429, 500, 502, 503, 504]);
+
+function isTransient(status: number): boolean {
+  return TRANSIENT.has(status);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export interface SheetsConfig {
   spreadsheetId: string;
@@ -103,6 +134,8 @@ export class SheetsStore implements Store {
   private readonly config: SheetsConfig;
   private readonly jwt: JWT;
   private ready: Promise<void> | null = null;
+  /** Borrar filas se pide por id numérico de pestaña, no por nombre. */
+  private readonly sheetIds = new Map<TabName, number>();
 
   constructor(config: SheetsConfig) {
     this.config = config;
@@ -119,27 +152,51 @@ export class SheetsStore implements Store {
     path: string,
     init: RequestInit = {},
   ): Promise<T> {
-    const { token } = await this.jwt.getAccessToken();
-    const response = await fetch(`${API}/${this.config.spreadsheetId}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        ...(init.headers ?? {}),
-      },
-      cache: "no-store",
-    });
+    let lastError: Error | null = null;
 
-    if (!response.ok) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+      if (attempt > 0) await delay(BACKOFF_MS * 2 ** (attempt - 1));
+
+      const { token } = await this.jwt.getAccessToken();
+      if (!token) {
+        // Sin esta guarda el header sale como "Bearer undefined" y Google
+        // responde un 401 que no dice nada sobre la causa real.
+        throw new Error(
+          "Google no devolvió un token de acceso. Revisá que GOOGLE_PRIVATE_KEY " +
+            "esté completa (incluidas las líneas BEGIN/END) y que el reloj del " +
+            "sistema esté en hora: los JWT se rechazan si hay mucho desfase.",
+        );
+      }
+
+      const response = await fetch(`${API}/${this.config.spreadsheetId}${path}`, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          ...(init.headers ?? {}),
+        },
+        cache: "no-store",
+      });
+
+      if (response.ok) return (await response.json()) as T;
+
       const body = await response.text();
-      throw new Error(explainSheetsError(response.status, body));
+      lastError = new Error(explainSheetsError(response.status, body));
+
+      // Un 403 justo después de compartir la planilla es propagación de
+      // permisos, no un error de configuración: Google tarda hasta un minuto
+      // en aplicar el cambio. Se reintenta una vez y si sigue fallando, ahí sí
+      // es un problema real y el mensaje lo explica.
+      if (!isTransient(response.status)) throw lastError;
     }
-    return (await response.json()) as T;
+
+    throw lastError ?? new Error("Google Sheets no respondió.");
   }
 
   /**
-   * Crea las pestañas y escribe los encabezados si faltan. Se ejecuta una vez
-   * por proceso: así la planilla puede empezar completamente vacía.
+   * Deja la planilla en condiciones: las pestañas creadas y con sus
+   * encabezados. Se ejecuta una vez por proceso, así puede arrancar de una
+   * planilla completamente vacía.
    */
   private ensureTabs(): Promise<void> {
     this.ready ??= this.bootstrap().catch((error) => {
@@ -150,36 +207,76 @@ export class SheetsStore implements Store {
   }
 
   private async bootstrap(): Promise<void> {
+    const tabs = Object.values(TABS);
+
     const meta = await this.request<{
-      sheets?: { properties?: { title?: string } }[];
-    }>("?fields=sheets.properties.title");
+      sheets?: { properties?: { title?: string; sheetId?: number } }[];
+    }>("?fields=sheets.properties(title,sheetId)");
 
-    const existing = new Set(
-      (meta.sheets ?? []).map((s) => s.properties?.title).filter(Boolean),
-    );
-    const missing = Object.values(TABS).filter((tab) => !existing.has(tab));
-    if (missing.length === 0) return;
+    const remember = (
+      sheets: { properties?: { title?: string; sheetId?: number } }[],
+    ) => {
+      for (const sheet of sheets) {
+        const title = sheet.properties?.title as TabName | undefined;
+        const sheetId = sheet.properties?.sheetId;
+        if (title && typeof sheetId === "number") this.sheetIds.set(title, sheetId);
+      }
+    };
+    remember(meta.sheets ?? []);
 
-    await this.request(":batchUpdate", {
-      method: "POST",
-      body: JSON.stringify({
-        requests: missing.map((title) => ({ addSheet: { properties: { title } } })),
-      }),
-    });
+    const missing = tabs.filter((tab) => !this.sheetIds.has(tab));
 
-    await this.request(
-      "/values:batchUpdate",
-      {
+    if (missing.length > 0) {
+      const created = await this.request<{
+        replies?: { addSheet?: { properties?: { title?: string; sheetId?: number } } }[];
+      }>(":batchUpdate", {
         method: "POST",
         body: JSON.stringify({
-          valueInputOption: "RAW",
-          data: missing.map((tab) => ({
-            range: `'${tab}'!A1`,
-            values: [HEADERS[tab]],
+          requests: missing.map((title) => ({
+            addSheet: { properties: { title } },
           })),
         }),
-      },
-    );
+      });
+      remember((created.replies ?? []).map((r) => ({ properties: r.addSheet?.properties })));
+    }
+
+    await this.ensureHeaders(tabs);
+  }
+
+  /**
+   * Escribe los encabezados de las pestañas que no los tengan.
+   *
+   * Se revisan todas, no sólo las recién creadas: una pestaña con datos pero
+   * sin encabezados es ilegible para una persona, y la planilla se mira tanto
+   * como se consulta por API. Además es idempotente, así que repara una
+   * planilla que quedó a medias.
+   */
+  private async ensureHeaders(tabs: TabName[]): Promise<void> {
+    const ranges = tabs
+      .map((tab) => `ranges=${encodeURIComponent(`'${tab}'!1:1`)}`)
+      .join("&");
+
+    const current = await this.request<{
+      valueRanges?: { values?: unknown[][] }[];
+    }>(`/values:batchGet?${ranges}&majorDimension=ROWS`);
+
+    const pending = tabs.filter((tab, index) => {
+      const row = current.valueRanges?.[index]?.values?.[0] ?? [];
+      return row.filter((cell) => String(cell ?? "").trim() !== "").length === 0;
+    });
+
+    if (pending.length === 0) return;
+
+    await this.request("/values:batchUpdate", {
+      method: "POST",
+      body: JSON.stringify({
+        valueInputOption: "RAW",
+        data: pending.map((tab) => ({
+          range: `'${tab}'!A1`,
+          values: [HEADERS[tab]],
+        })),
+      }),
+    });
   }
 
   // --- Operaciones sobre filas ---------------------------------------------
@@ -242,7 +339,64 @@ export class SheetsStore implements Store {
     });
   }
 
+  /**
+   * Borra filas por `id`.
+   *
+   * Sheets no borra por contenido: hay que ubicar el número de fila y pedir
+   * la baja de esa dimensión. Se ordena de abajo hacia arriba porque cada
+   * borrado corre las filas siguientes hacia arriba.
+   */
+  private async deleteRows(tab: TabName, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+
+    const current = await this.readRows(tab);
+    const wanted = new Set(ids);
+    const rowNumbers = current
+      .map((row, index) => (wanted.has(row[0]) ? index + 2 : null))
+      .filter((n): n is number => n !== null)
+      .sort((a, b) => b - a);
+
+    if (rowNumbers.length === 0) return;
+
+    const sheetId = this.sheetIds.get(tab);
+    if (sheetId === undefined) {
+      throw new Error(
+        `No tengo el id interno de la pestaña "${tab}". Reiniciá el servidor para que vuelva a leerlo.`,
+      );
+    }
+
+    await this.request(":batchUpdate", {
+      method: "POST",
+      body: JSON.stringify({
+        requests: rowNumbers.map((rowNumber) => ({
+          deleteDimension: {
+            range: {
+              sheetId,
+              dimension: "ROWS",
+              startIndex: rowNumber - 1,
+              endIndex: rowNumber,
+            },
+          },
+        })),
+      }),
+    });
+  }
+
   // --- Store ---------------------------------------------------------------
+
+  async listProfiles(): Promise<Profile[]> {
+    return (await this.readRows("profile"))
+      .filter((row) => row[0])
+      .map(profileFromRow);
+  }
+
+  async insertProfiles(items: Profile[]): Promise<void> {
+    await this.appendRows("profile", items.map(profileToRow));
+  }
+
+  async updateProfiles(items: Profile[]): Promise<void> {
+    await this.patchRows("profile", items.map(profileToRow));
+  }
 
   async listMedications(): Promise<Medication[]> {
     return (await this.readRows("medications"))
@@ -258,6 +412,10 @@ export class SheetsStore implements Store {
     await this.patchRows("medications", items.map(medicationToRow));
   }
 
+  async deleteMedications(ids: string[]): Promise<void> {
+    await this.deleteRows("medications", ids);
+  }
+
   async listDoses(): Promise<Dose[]> {
     return (await this.readRows("doses")).filter((row) => row[0]).map(doseFromRow);
   }
@@ -268,6 +426,20 @@ export class SheetsStore implements Store {
 
   async updateDoses(items: Dose[]): Promise<void> {
     await this.patchRows("doses", items.map(doseToRow));
+  }
+
+  async deleteDoses(ids: string[]): Promise<void> {
+    await this.deleteRows("doses", ids);
+  }
+
+  async listNotifications(): Promise<AppNotification[]> {
+    return (await this.readRows("notifications"))
+      .filter((row) => row[0])
+      .map(notificationFromRow);
+  }
+
+  async insertNotifications(items: AppNotification[]): Promise<void> {
+    await this.appendRows("notifications", items.map(notificationToRow));
   }
 
   async listAudit(): Promise<AuditEntry[]> {

@@ -22,6 +22,33 @@ export type DoseStatus = "pending" | "taken" | "late" | "missed";
 
 export type Actor = "patient" | "caregiver";
 
+/**
+ * La dupla cuidador ↔ paciente (E1).
+ *
+ * Es una sola fila: la demo modela un paciente y un cuidador. Se carga desde
+ * la pantalla de configuración inicial y es la fuente de verdad de los
+ * nombres y teléfonos que aparecen en toda la app.
+ *
+ * No incluye contraseña a propósito — ver `createProfile` en service.ts.
+ */
+export interface Profile {
+  id: string;
+  caregiverName: string;
+  caregiverEmail: string;
+  caregiverPhone: string;
+  patientName: string;
+  /** YYYY-MM-DD, o "" si no se cargó. */
+  patientBirthDate: string;
+  patientPhone: string;
+  /** Zona IANA. Ver la nota sobre su alcance en el README. */
+  timezone: string;
+  patientPhotoUrl: string | null;
+  /** RF-1.3 — seis dígitos, válidos por 24 horas. */
+  linkCode: string;
+  linkCodeExpiresAt: string;
+  createdAt: string;
+}
+
 export interface Medication {
   id: string;
   name: string;
@@ -69,6 +96,35 @@ export interface Dose {
    * no haría nada visible.
    */
   snoozedUntil: string | null;
+  /**
+   * Hasta dónde llegó el escalamiento de esta dosis (E4):
+   *  0 · todavía no se avisó nada
+   *  1 · push a la paciente (RF-4.1)
+   *  2 · segunda push + SMS (RF-4.2)
+   *  3 · aviso al cuidador (RF-4.3)
+   *  4 · dada por omitida (RF-4.4)
+   */
+  escalationStage: number;
+}
+
+export type NotificationChannel = "push" | "sms" | "caregiver";
+
+/**
+ * Registro de lo que se avisó, a quién y por qué canal.
+ *
+ * Es la instrumentación que pide el PRD §12: `notification_sent` y
+ * `sms_fallback_triggered` son las señales que detectan temprano el riesgo R4
+ * —que las push simplemente no lleguen— y el costo del canal de SMS.
+ */
+export interface AppNotification {
+  id: string;
+  doseId: string;
+  createdAt: string;
+  channel: NotificationChannel;
+  recipient: "patient" | "caregiver";
+  body: string;
+  /** En la demo siempre true: se registra el aviso, no se envía nada. */
+  simulated: boolean;
 }
 
 /** RNF-3.3 — toda modificación de tratamiento y corrección manual queda registrada. */
@@ -77,7 +133,7 @@ export interface AuditEntry {
   createdAt: string;
   actor: Actor;
   action: string;
-  entityType: "medication" | "dose";
+  entityType: "medication" | "dose" | "profile";
   entityId: string;
   detail: string;
 }

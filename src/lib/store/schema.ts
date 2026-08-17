@@ -1,10 +1,12 @@
 import type {
   Actor,
+  AppNotification,
   AuditEntry,
   Dose,
   DoseStatus,
   Frequency,
   Medication,
+  Profile,
   Slot,
   Unit,
 } from "../types";
@@ -18,14 +20,30 @@ import type {
  */
 
 export const TABS = {
+  profile: "profile",
   medications: "medications",
   doses: "doses",
+  notifications: "notifications",
   audit_log: "audit_log",
 } as const;
 
 export type TabName = (typeof TABS)[keyof typeof TABS];
 
 export const HEADERS: Record<TabName, string[]> = {
+  profile: [
+    "id",
+    "caregiver_name",
+    "caregiver_email",
+    "caregiver_phone",
+    "patient_name",
+    "patient_birth_date",
+    "patient_phone",
+    "timezone",
+    "patient_photo_url",
+    "link_code",
+    "link_code_expires_at",
+    "created_at",
+  ],
   medications: [
     "id",
     "name",
@@ -54,6 +72,16 @@ export const HEADERS: Record<TabName, string[]> = {
     "confirmed_by",
     "snooze_count",
     "snoozed_until",
+    "escalation_stage",
+  ],
+  notifications: [
+    "id",
+    "dose_id",
+    "created_at",
+    "channel",
+    "recipient",
+    "body",
+    "simulated",
   ],
   audit_log: [
     "id",
@@ -95,6 +123,42 @@ function serialize(value: unknown): string {
 
 function toRow(values: unknown[]): string[] {
   return values.map(serialize);
+}
+
+// --- profile ----------------------------------------------------------------
+
+export function profileToRow(p: Profile): string[] {
+  return toRow([
+    p.id,
+    p.caregiverName,
+    p.caregiverEmail,
+    p.caregiverPhone,
+    p.patientName,
+    p.patientBirthDate,
+    p.patientPhone,
+    p.timezone,
+    p.patientPhotoUrl,
+    p.linkCode,
+    p.linkCodeExpiresAt,
+    p.createdAt,
+  ]);
+}
+
+export function profileFromRow(row: string[]): Profile {
+  return {
+    id: str(row, 0),
+    caregiverName: str(row, 1),
+    caregiverEmail: str(row, 2),
+    caregiverPhone: str(row, 3),
+    patientName: str(row, 4),
+    patientBirthDate: str(row, 5),
+    patientPhone: str(row, 6),
+    timezone: str(row, 7),
+    patientPhotoUrl: nullable(row, 8),
+    linkCode: str(row, 9),
+    linkCodeExpiresAt: str(row, 10),
+    createdAt: str(row, 11),
+  };
 }
 
 // --- medications ------------------------------------------------------------
@@ -156,6 +220,7 @@ export function doseToRow(d: Dose): string[] {
     d.confirmedBy,
     d.snoozeCount,
     d.snoozedUntil,
+    d.escalationStage,
   ]);
 }
 
@@ -171,6 +236,33 @@ export function doseFromRow(row: string[]): Dose {
     confirmedBy: nullable(row, 7) as Actor | null,
     snoozeCount: num(row, 8),
     snoozedUntil: nullable(row, 9),
+    escalationStage: num(row, 10),
+  };
+}
+
+// --- notifications ----------------------------------------------------------
+
+export function notificationToRow(n: AppNotification): string[] {
+  return toRow([
+    n.id,
+    n.doseId,
+    n.createdAt,
+    n.channel,
+    n.recipient,
+    n.body,
+    n.simulated,
+  ]);
+}
+
+export function notificationFromRow(row: string[]): AppNotification {
+  return {
+    id: str(row, 0),
+    doseId: str(row, 1),
+    createdAt: str(row, 2),
+    channel: str(row, 3) as AppNotification["channel"],
+    recipient: str(row, 4) as AppNotification["recipient"],
+    body: str(row, 5),
+    simulated: bool(row, 6),
   };
 }
 

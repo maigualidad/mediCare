@@ -1,6 +1,6 @@
-import { addDays, todayISO } from "./dates";
+import { addDays, PATIENT_TIMEZONE, todayISO } from "./dates";
 import { newId } from "./store/driver";
-import type { Medication } from "./types";
+import type { Medication, Profile } from "./types";
 
 /**
  * Datos de arranque: el tratamiento de Elena tal como aparece en el prototipo
@@ -10,14 +10,37 @@ import type { Medication } from "./types";
  * las filas de la planilla, vuelven a generarse en el próximo request.
  */
 
-export const PATIENT = {
-  name: "Elena",
-  fullName: "Elena Vidal",
-  age: 74,
-  caregiverName: "Marcela",
-  /** RF-3.10 — el botón de emergencia marca este número, sin confirmación. */
-  caregiverPhone: "+541155550134",
-} as const;
+/**
+ * La dupla de arranque: Elena y Marcela, las personas del PRD.
+ *
+ * Deja de ser la fuente de verdad en cuanto existe una fila en `profile` —
+ * sólo se usa para sembrar. Los nombres que ve la app salen siempre del
+ * store, porque la pantalla de configuración inicial permite cambiarlos.
+ */
+export function buildSeedProfile(now: Date = new Date()): Profile {
+  return {
+    id: newId("prof"),
+    caregiverName: "Marcela",
+    caregiverEmail: "marcela@ejemplo.com",
+    /** RF-3.10 — el botón de emergencia marca este número, sin confirmación. */
+    caregiverPhone: "+541155550134",
+    patientName: "Elena Vidal",
+    patientBirthDate: "1952-03-14",
+    patientPhone: "+541144440199",
+    timezone: PATIENT_TIMEZONE,
+    patientPhotoUrl: null,
+    linkCode: "482916",
+    linkCodeExpiresAt: new Date(now.getTime() + 24 * 3600 * 1000).toISOString(),
+    createdAt: now.toISOString(),
+  };
+}
+
+/** RF-1.3 — seis dígitos, válidos por 24 horas. */
+export function generateLinkCode(): string {
+  return String(Math.floor(Math.random() * 1_000_000)).padStart(6, "0");
+}
+
+export const LINK_CODE_HOURS = 24;
 
 type SeedMedication = Omit<Medication, "id" | "createdAt" | "startDate">;
 

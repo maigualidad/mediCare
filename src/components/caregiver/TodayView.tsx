@@ -1,10 +1,15 @@
 import { medicationDetail, medicationTitle } from "@/lib/display";
-import { PATIENT } from "@/lib/seed";
+import { stageLabel } from "@/lib/escalation";
 import { SLOT_SHORT } from "@/lib/slots";
-import type { Alert } from "@/lib/views";
-import type { TodayView as TodayViewModel } from "@/lib/views";
+import type {
+  Alert,
+  NotificationRow,
+  SimulatorDose,
+  TodayView as TodayViewModel,
+} from "@/lib/views";
 
 import { MedThumb } from "../MedThumb";
+import { EscalationSimulator } from "./EscalationSimulator";
 import { MarkTakenButton } from "./MarkTakenButton";
 import { StatusChip } from "./StatusChip";
 
@@ -18,9 +23,15 @@ import { StatusChip } from "./StatusChip";
 export function TodayView({
   view,
   alerts,
+  patientName,
+  simulatorDoses,
+  notifications,
 }: {
   view: TodayViewModel;
   alerts: Alert[];
+  patientName: string;
+  simulatorDoses: SimulatorDose[];
+  notifications: NotificationRow[];
 }) {
   return (
     <>
@@ -66,9 +77,9 @@ export function TodayView({
               view.doses.map((dose) => (
                 <div
                   key={dose.id}
-                  className="flex flex-wrap items-center gap-[16px] rounded-xl border border-line bg-surface-2 px-[18px] py-[16px]"
+                  className="flex flex-wrap items-center gap-x-[14px] gap-y-[12px] rounded-xl border border-line bg-surface-2 px-[16px] py-[14px] md:gap-x-[16px] md:px-[18px] md:py-[16px]"
                 >
-                  <div className="w-[46px] flex-none text-center text-[10.5px] font-bold tracking-[.06em] text-ink-5">
+                  <div className="w-[38px] flex-none text-center text-[10.5px] font-bold tracking-[.06em] text-ink-5 md:w-[46px]">
                     {SLOT_SHORT[dose.slot]}
                   </div>
                   <MedThumb
@@ -76,15 +87,23 @@ export function TodayView({
                     radius={14}
                     alt={`Foto de ${medicationTitle(dose.medication)}`}
                   />
-                  <div className="min-w-[140px] flex-[1_1_150px]">
+                  <div className="min-w-[120px] flex-[1_1_150px]">
                     <div className="text-[15.5px] font-semibold text-ink">
                       {medicationTitle(dose.medication)}
                     </div>
                     <div className="text-[13px] text-ink-muted">
                       {medicationDetail(dose.medication)}
                     </div>
+                    {/* Hasta dónde llegó el escalamiento de esta toma (E4). */}
+                    {stageLabel(dose.escalationStage) ? (
+                      <div className="mt-[3px] text-[12px] font-semibold text-amber-ink">
+                        {stageLabel(dose.escalationStage)}
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="ml-auto flex flex-none items-center gap-[12px]">
+                  {/* Cuando envuelve, este grupo arranca en el margen
+                      izquierdo: alineado a la derecha quedaba flotando solo. */}
+                  <div className="flex w-full flex-none items-center gap-[12px] md:ml-auto md:w-auto">
                     <div className="w-[50px] text-[14px] font-semibold text-ink-3">
                       {dose.scheduledTime}
                     </div>
@@ -130,12 +149,34 @@ export function TodayView({
             </div>
           </div>
 
+          {notifications.length > 0 ? (
+            <div className="rounded-2xl border border-line bg-surface-2 p-[22px]">
+              <div className="text-[14.5px] font-semibold text-ink">
+                Avisos del día
+              </div>
+              <div className="mt-[12px] flex flex-col gap-[10px]">
+                {notifications.map((notification) => (
+                  <div key={notification.id}>
+                    <div className="text-[12.5px] font-semibold text-indigo-primary">
+                      {notification.when} · {notification.channel}
+                    </div>
+                    <div className="mt-[2px] text-[12.5px] leading-[1.5] text-ink-5">
+                      {notification.body}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <EscalationSimulator doses={simulatorDoses} />
+
           <div className="rounded-2xl border border-line bg-surface-2 p-[22px]">
             <div className="text-[14.5px] font-semibold text-ink">
               Registro declarativo
             </div>
             <p className="mt-[6px] text-[12.5px] leading-[1.5] text-ink-5">
-              MediControl registra lo que {PATIENT.name} confirma. No puede
+              MediControl registra lo que {patientName} confirma. No puede
               verificar la toma física del medicamento.
             </p>
           </div>

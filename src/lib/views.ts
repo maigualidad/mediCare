@@ -6,8 +6,12 @@ import {
   nowTime,
   relativeDayLabel,
 } from "./dates";
-import { medicationTitle, stockLabel } from "./display";
-import { PATIENT } from "./seed";
+import {
+  caregiverFirstName,
+  medicationTitle,
+  patientFirstName,
+  stockLabel,
+} from "./display";
 import { SLOT_LABEL, SLOT_NATURAL, SLOT_ORDER, SLOT_TIME } from "./slots";
 import {
   isScheduledOn,
@@ -17,7 +21,13 @@ import {
   sortDoses,
   type AppState,
 } from "./service";
-import type { Dose, DoseWithMedication, Medication, Slot } from "./types";
+import type {
+  Dose,
+  DoseWithMedication,
+  Medication,
+  Profile,
+  Slot,
+} from "./types";
 
 /**
  * Modelos de lectura.
@@ -51,6 +61,7 @@ export function buildTodayView(state: AppState, now = new Date()): TodayView {
     ),
   );
 
+  const name = patientFirstName(state.profile);
   const currentTime = nowTime(now);
   const takenCount = doses.filter(isCompleted).length;
   const missed = doses.filter((dose) => dose.status === "missed");
@@ -70,12 +81,13 @@ export function buildTodayView(state: AppState, now = new Date()): TodayView {
     doses,
     takenCount,
     totalCount: doses.length,
-    bandTitle: buildBandTitle(doses, takenCount, missed, overdue),
-    bandText: buildBandText(doses, takenCount, missed, overdue, upcoming),
+    bandTitle: buildBandTitle(name, doses, takenCount, missed, overdue),
+    bandText: buildBandText(name, doses, takenCount, missed, overdue, upcoming),
   };
 }
 
 function buildBandTitle(
+  name: string,
   doses: DoseWithMedication[],
   takenCount: number,
   missed: DoseWithMedication[],
@@ -92,12 +104,13 @@ function buildBandTitle(
       : `Hay ${overdue.length} tomas esperando confirmación`;
   }
   if (doses.length > 0 && takenCount === doses.length) {
-    return `${PATIENT.name} completó todas las tomas de hoy`;
+    return `${name} completó todas las tomas de hoy`;
   }
   return "Todo bajo control por ahora";
 }
 
 function buildBandText(
+  name: string,
   doses: DoseWithMedication[],
   takenCount: number,
   missed: DoseWithMedication[],
@@ -111,13 +124,13 @@ function buildBandText(
 
   if (overdue.length > 0) {
     const first = overdue[0];
-    return `${medicationTitle(first.medication)} estaba para las ${first.scheduledTime} y ${PATIENT.name} todavía no la confirmó.`;
+    return `${medicationTitle(first.medication)} estaba para las ${first.scheduledTime} y ${name} todavía no la confirmó.`;
   }
 
   const done =
     takenCount === 0
-      ? `${PATIENT.name} todavía no confirmó ninguna toma.`
-      : `${PATIENT.name} confirmó ${takenCount === 1 ? "1 toma" : `${takenCount} tomas`} de ${doses.length}.`;
+      ? `${name} todavía no confirmó ninguna toma.`
+      : `${name} confirmó ${takenCount === 1 ? "1 toma" : `${takenCount} tomas`} de ${doses.length}.`;
 
   const next = upcoming[0];
   return (
@@ -191,6 +204,9 @@ export interface TreatmentRow {
   stockLabel: string;
   lowStock: boolean;
   adherenceLabel: string;
+  /** Falso cuando todavía no hay dosis resueltas: no es un 100%, es un vacío. */
+  hasAdherence: boolean;
+  paused: boolean;
 }
 
 export interface WeekDay {
@@ -234,8 +250,9 @@ export function buildHistoryView(
   const from = addDays(state.today, -(windowDays - 1));
   const inWindow = state.doses.filter((dose) => dose.date >= from);
 
+  // Los pausados también se listan: si desaparecieran no habría desde dónde
+  // reanudarlos, y el cuidador necesita ver que siguen existiendo.
   const treatments: TreatmentRow[] = state.medications
-    .filter((med) => med.active)
     .map((med) => {
       const adherence = adherenceOf(
         inWindow.filter((dose) => dose.medicationId === med.id),
@@ -249,6 +266,8 @@ export function buildHistoryView(
         lowStock: med.stockQty < 5,
         adherenceLabel:
           adherence === null ? "Sin datos" : `${adherence}% adherencia`,
+        hasAdherence: adherence !== null,
+        paused: !med.active,
       };
     });
 
@@ -278,7 +297,7 @@ export function buildHistoryView(
     .map((dose) => ({
       dose,
       when: `${relativeDayLabel(dose.date, state.today)} · ${dose.scheduledTime}`,
-      note: noteFor(dose),
+      note: noteFor(dose, state.profile),
     }));
 
   const missedThisWeek = week.reduce(
@@ -307,14 +326,16 @@ function pendingOn(state: AppState, date: string): number {
     .length;
 }
 
-function noteFor(dose: DoseWithMedication): string {
+function noteFor(dose: DoseWithMedication, profile: Profile): string {
   if (dose.status === "missed") return "Sin confirmación";
-  if (dose.confirmedBy === "caregiver") return `Corrección de ${PATIENT.caregiverName}`;
+  if (dose.confirmedBy === "caregiver") {
+    return `Corrección de ${caregiverFirstName(profile)}`;
+  }
   if (dose.status === "late" && dose.confirmedAt) {
     return `Confirmada ${timeOfIso(dose.confirmedAt)}`;
   }
   if (dose.status === "pending") return "Todavía sin confirmar";
-  return `Confirmó ${PATIENT.name}`;
+  return `Confirmó ${patientFirstName(profile)}`;
 }
 
 function timeOfIso(iso: string): string {
@@ -341,6 +362,63 @@ function weekdayShort(dateISO: string): string {
 
 function dayOfMonth(dateISO: string): string {
   return String(new Date(`${dateISO}T00:00:00Z`).getUTCDate());
+}
+
+// --- Recordatorios ----------------------------------------------------------
+
+export interface SimulatorDose {
+  id: string;
+  title: string;
+  time: string;
+  stage: number;
+}
+
+/** Tomas de hoy sobre las que todavía tiene sentido escalar. */
+export function buildSimulatorDoses(state: AppState): SimulatorDose[] {
+  return sortDoses(
+    joinDoses(
+      state.doses.filter(
+        (dose) =>
+          dose.date === state.today &&
+          (dose.status === "pending" || dose.status === "missed"),
+      ),
+      state.medications,
+    ),
+  ).map((dose) => ({
+    id: dose.id,
+    title: medicationTitle(dose.medication),
+    time: dose.scheduledTime,
+    stage: dose.escalationStage,
+  }));
+}
+
+export interface NotificationRow {
+  id: string;
+  when: string;
+  channel: string;
+  body: string;
+}
+
+const CHANNEL_LABEL: Record<string, string> = {
+  push: "Push a la paciente",
+  sms: "SMS a la paciente",
+  caregiver: "Aviso al cuidador",
+};
+
+/** Los últimos avisos registrados, más nuevos primero. */
+export function buildNotificationFeed(
+  state: AppState,
+  limit = 6,
+): NotificationRow[] {
+  return [...state.notifications]
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    .slice(0, limit)
+    .map((notification) => ({
+      id: notification.id,
+      when: timeOfIso(notification.createdAt),
+      channel: CHANNEL_LABEL[notification.channel] ?? notification.channel,
+      body: notification.body,
+    }));
 }
 
 // --- Alertas ----------------------------------------------------------------
@@ -373,7 +451,7 @@ export function buildAlerts(state: AppState): Alert[] {
       tone: "red",
       title: "Dosis omitida",
       when: `${relativeDayLabel(dose.date, state.today)} ${dose.scheduledTime}`,
-      detail: `${medicationTitle(dose.medication)}. ${PATIENT.name} no confirmó después de 60 minutos.`,
+      detail: `${medicationTitle(dose.medication)}. ${patientFirstName(state.profile)} no confirmó después de 60 minutos.`,
       doseId: dose.id,
     });
   }
@@ -425,6 +503,7 @@ export function countUnresolved(alerts: Alert[]): number {
 
 export interface PatientView {
   greeting: string;
+  patientName: string;
   dateLabel: string;
   timeLabel: string;
   takenCount: number;
@@ -462,7 +541,7 @@ export function buildPatientView(state: AppState, now = new Date()): PatientView
   const dueIds = new Set(dueGroup.map((dose) => dose.id));
 
   return {
-    greeting: `Hola, ${PATIENT.name}`,
+    greeting: `Hola, ${patientFirstName(state.profile)}`,
     dateLabel: formatLongDate(state.today),
     timeLabel: nowTime(now),
     takenCount: today.filter(isCompleted).length,
@@ -472,8 +551,9 @@ export function buildPatientView(state: AppState, now = new Date()): PatientView
     canSnooze: dueGroup.every((dose) => dose.snoozeCount < MAX_SNOOZES),
     upcoming: pending.filter((dose) => !dueIds.has(dose.id)),
     restText: buildRestText(state, pending, dueIds, now),
-    caregiverName: PATIENT.caregiverName,
-    caregiverPhone: PATIENT.caregiverPhone,
+    patientName: patientFirstName(state.profile),
+    caregiverName: caregiverFirstName(state.profile),
+    caregiverPhone: state.profile.caregiverPhone,
   };
 }
 

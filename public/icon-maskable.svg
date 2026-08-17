@@ -1,0 +1,12 @@
+<!--
+  Variante maskable: Android recorta el ícono con formas distintas según el
+  launcher, así que el fondo cubre todo el lienzo y la letra vive dentro de la
+  zona segura del 80% central.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="MediControl">
+  <rect width="512" height="512" fill="#4C46E8"/>
+  <text x="256" y="332"
+        font-family="Poppins, Helvetica, Arial, sans-serif"
+        font-size="230" font-weight="700"
+        fill="#FFFFFF" text-anchor="middle">M</text>
+</svg>

@@ -3,12 +3,22 @@
 import { revalidatePath } from "next/cache";
 
 import { todayISO } from "@/lib/dates";
+import { clearRole, writeRole } from "@/lib/role";
 import {
+  advanceEscalation,
   confirmDoses,
   createMedication,
+  deleteMedication,
+  regenerateLinkCode,
   restockMedication,
+  saveProfile,
+  setMedicationActive,
   snoozeDoses,
+  updateMedication,
+  verifyLinkCode,
+  type LinkResult,
   type NewMedicationInput,
+  type ProfileInput,
 } from "@/lib/service";
 import { isSlot } from "@/lib/slots";
 import { UNITS, type Frequency, type Slot, type Unit } from "@/lib/types";
@@ -47,17 +57,108 @@ export async function restock(medicationId: string, amount: number) {
   revalidateAll();
 }
 
+/**
+ * Guarda la configuración inicial (RF-1.2).
+ *
+ * Notá que `password` no aparece por ningún lado: el campo existe en el
+ * formulario por fidelidad al diseño, pero no se envía ni se guarda.
+ */
+export async function saveSetup(input: ProfileInput) {
+  const profile = await saveProfile(input);
+  revalidateAll();
+  return { patientName: profile.patientName };
+}
+
+/** RF-1.3 — "Generar uno nuevo". */
+export async function regenerateCode(): Promise<{
+  code: string;
+  expiresAt: string;
+}> {
+  const profile = await regenerateLinkCode();
+  revalidateAll();
+  return { code: profile.linkCode, expiresAt: profile.linkCodeExpiresAt };
+}
+
+/**
+ * RF-1.4 — la paciente ingresa el código y el dispositivo queda vinculado.
+ *
+ * El rol se graba recién cuando el flujo termina bien. Antes de eso la
+ * pregunta "¿quién sos?" vuelve a aparecer, que es lo que permite corregir
+ * una elección equivocada simplemente cerrando y volviendo a abrir.
+ */
+export async function linkDevice(code: string): Promise<LinkResult> {
+  const result = await verifyLinkCode(code);
+  if (result.ok) {
+    await writeRole("patient");
+    revalidateAll();
+  }
+  return result;
+}
+
+/**
+ * Elección tentativa del rol de cuidador.
+ *
+ * Cookie de sesión: alcanza para recorrer el panel, y se borra al cerrar el
+ * navegador. Así "cerrá y volvé a abrir" sigue devolviendo la pregunta, como
+ * promete la pantalla de inicio.
+ */
+export async function chooseCaregiverRole() {
+  await writeRole("caregiver", false);
+  revalidateAll();
+}
+
+/** Al terminar la configuración la elección se vuelve definitiva. */
+export async function claimCaregiverDevice() {
+  await writeRole("caregiver", true);
+  revalidateAll();
+}
+
+/**
+ * Vuelve a la pantalla de inicio olvidando el rol.
+ *
+ * En el producto real esto no existiría del lado de la paciente. Acá hace
+ * falta para poder mostrar el flujo completo más de una vez.
+ */
+export async function forgetRole() {
+  await clearRole();
+  revalidateAll();
+}
+
+/**
+ * Avanza el escalamiento de una dosis un paso (E4).
+ *
+ * Lo que en producción dispara un job cada minuto, acá lo dispara el
+ * cuidador desde el simulador. Los avisos quedan registrados, no se envían.
+ */
+export async function simulateEscalation(doseId: string) {
+  await advanceEscalation(doseId);
+  revalidateAll();
+}
+
+/** RF-2.7 — pausar o reanudar un tratamiento. */
+export async function setActive(medicationId: string, active: boolean) {
+  await setMedicationActive(medicationId, active);
+  revalidateAll();
+}
+
+/** RF-2.7 — eliminar un tratamiento y su historial. */
+export async function removeMedication(medicationId: string) {
+  await deleteMedication(medicationId);
+  revalidateAll();
+}
+
 export type CreateMedicationResult =
   | { ok: true }
   | { ok: false; error: string };
 
 /**
- * Alta de tratamiento (RF-2.1 a RF-2.6).
+ * Alta y edición de tratamiento (RF-2.1 a RF-2.7).
  *
- * La validación mínima antes de activar es nombre, dosis y al menos una
- * franja. Lo demás tiene default razonable.
+ * El mismo formulario sirve para los dos casos: si viene `medicationId`,
+ * edita; si no, crea. La validación mínima antes de activar es nombre, dosis
+ * y al menos una franja. Lo demás tiene default razonable.
  */
-export async function createMedicationAction(
+export async function saveMedicationAction(
   formData: FormData,
 ): Promise<CreateMedicationResult> {
   const name = String(formData.get("name") ?? "").trim();
@@ -105,7 +206,13 @@ export async function createMedicationAction(
     stockCapacity: Math.max(1, stockQty),
   };
 
-  await createMedication(input);
+  const medicationId = String(formData.get("medicationId") ?? "").trim();
+  if (medicationId) {
+    await updateMedication(medicationId, input);
+  } else {
+    await createMedication(input);
+  }
+
   revalidateAll();
   return { ok: true };
 }

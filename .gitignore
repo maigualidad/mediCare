@@ -6,10 +6,15 @@ build
 # Local data store (fallback driver) — contiene los datos de la demo
 .data
 
-# Credenciales — NUNCA commitear
+# Credenciales — NUNCA commitear.
+# Se ignora toda la familia .env* y no sólo .env.local: `npm run setup:sheets`
+# deja un .env.local.bak con la clave privada adentro, y un patrón exacto no
+# lo alcanzaba. La plantilla es la única excepción.
 .env
-.env.local
+.env.*
+!.env.example
 *-service-account*.json
+*credentials*.json
 
 tsconfig.tsbuildinfo
 
@@ -17,3 +22,6 @@ tsconfig.tsbuildinfo
 *.pem
 npm-debug.log*
 next-env.d.ts
+
+# Backups de operaciones destructivas sobre la planilla
+.backup

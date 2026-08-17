@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 
+import { forgetRole } from "@/app/actions";
 import type { PatientView } from "@/lib/views";
 
 import { PatientScreen } from "./PatientScreen";
@@ -30,17 +32,21 @@ export function PatientDemoShell({
   view: PatientView;
   patientName: string;
 }) {
+  const router = useRouter();
   const [scale, setScale] = useState(1);
+  const [pending, startTransition] = useTransition();
 
   return (
     <>
-      <div className="page-gradient border-b border-[#DCDCF7] px-[28px] py-[12px]">
-        <div className="mx-auto flex max-w-[900px] flex-wrap items-center justify-between gap-[12px]">
-          <span className="text-[13px] font-medium text-ink-5">
+      <div className="page-gradient border-b border-[#DCDCF7] px-[16px] py-[10px] md:px-[28px] md:py-[12px]">
+        <div className="mx-auto flex max-w-[900px] flex-wrap items-center justify-between gap-[10px] md:gap-[12px]">
+          <span className="hidden text-[13px] font-medium text-ink-5 sm:inline">
             Vista del paciente · pantalla única
           </span>
 
-          <div className="flex items-center gap-[12px]">
+          {/* Envuelve en dos filas cuando no entra: son tres controles y en
+              un teléfono angosto no caben en una sola línea. */}
+          <div className="flex flex-1 flex-wrap items-center justify-between gap-[8px] sm:flex-none sm:justify-end sm:gap-[12px]">
             <div
               role="group"
               aria-label="Tamaño del texto"
@@ -66,10 +72,26 @@ export function PatientDemoShell({
 
             <Link
               href="/?vista=hoy"
-              className="rounded-sm border border-line-strong bg-white px-[16px] py-[10px] text-[13.5px] font-medium text-ink-3"
+              className="whitespace-nowrap rounded-sm border border-line-strong bg-white px-[12px] py-[9px] text-[12.5px] font-medium text-ink-3 md:px-[16px] md:py-[10px] md:text-[13.5px]"
             >
               Volver al panel
             </Link>
+
+            {/* Olvida el rol del dispositivo para poder mostrar la
+                vinculación otra vez. En el producto real no existiría. */}
+            <button
+              type="button"
+              onClick={() =>
+                startTransition(async () => {
+                  await forgetRole();
+                  router.push("/bienvenida");
+                })
+              }
+              disabled={pending}
+              className="whitespace-nowrap rounded-sm border border-line-strong bg-white px-[12px] py-[9px] text-[12.5px] font-medium text-ink-3 disabled:opacity-50 md:px-[16px] md:py-[10px] md:text-[13.5px]"
+            >
+              Volver al inicio
+            </button>
           </div>
         </div>
       </div>

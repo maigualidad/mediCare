@@ -1,7 +1,35 @@
 import { SLOT_LABEL, SLOT_TIME } from "./slots";
-import type { DoseStatus, Medication } from "./types";
+import type { DoseStatus, Medication, Profile } from "./types";
 
 /** Helpers de presentación compartidos por servidor y cliente. */
+
+/**
+ * Cómo se dirige la app a la paciente.
+ *
+ * Siempre por el nombre de pila: "Hola, Elena" y no "Hola, Elena Vidal".
+ * El nombre completo queda para el panel del cuidador y el PDF del médico.
+ */
+export function patientFirstName(profile: Profile): string {
+  return profile.patientName.trim().split(/\s+/)[0] || "";
+}
+
+export function caregiverFirstName(profile: Profile): string {
+  return profile.caregiverName.trim().split(/\s+/)[0] || "";
+}
+
+/** Edad cumplida, o null si no se cargó la fecha de nacimiento. */
+export function patientAge(profile: Profile, now: Date = new Date()): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(profile.patientBirthDate)) return null;
+
+  const [year, month, day] = profile.patientBirthDate.split("-").map(Number);
+  let age = now.getFullYear() - year;
+  const beforeBirthday =
+    now.getMonth() + 1 < month ||
+    (now.getMonth() + 1 === month && now.getDate() < day);
+  if (beforeBirthday) age -= 1;
+
+  return age >= 0 && age < 130 ? age : null;
+}
 
 const MASS_UNITS = new Set(["mg", "mcg", "ml"]);
 

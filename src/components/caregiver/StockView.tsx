@@ -9,7 +9,7 @@ export function StockView({ items }: { items: StockItem[] }) {
   const low = items.filter((item) => item.low);
 
   return (
-    <section className="flex flex-col gap-[12px] rounded-4xl border border-line bg-surface-2 px-[28px] py-[26px]">
+    <section className="flex flex-col gap-[12px] rounded-4xl border border-line bg-surface-2 px-[16px] py-[18px] md:px-[28px] md:py-[26px]">
       {items.length === 0 ? (
         <p className="text-[14px] leading-[1.6] text-ink-5">
           Todavía no hay medicamentos cargados.
@@ -46,12 +46,12 @@ export function StockView({ items }: { items: StockItem[] }) {
             </div>
           </div>
 
-          <div className="ml-auto flex items-center gap-[16px]">
-            <div className="w-[130px] text-[14px] font-semibold text-ink">
+          <div className="flex w-full items-center gap-[12px] md:ml-auto md:w-auto md:gap-[16px]">
+            <div className="flex-1 text-[14px] font-semibold text-ink md:w-[130px] md:flex-none">
               {item.leftLabel}
             </div>
             <div
-              className="w-[130px] rounded-xs px-[12px] py-[8px] text-center text-[12.5px] font-semibold"
+              className="w-[124px] flex-none rounded-xs px-[12px] py-[8px] text-center text-[12.5px] font-semibold md:w-[130px]"
               style={{
                 background: item.low ? "#FFE9EA" : "#F1F1FE",
                 color: item.low ? "#E5484D" : "#4C46E8",

@@ -1,7 +1,13 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-import type { AuditEntry, Dose, Medication } from "../types";
+import type {
+  AppNotification,
+  AuditEntry,
+  Dose,
+  Medication,
+  Profile,
+} from "../types";
 import type { Store } from "./driver";
 import {
   auditFromRow,
@@ -10,6 +16,10 @@ import {
   doseToRow,
   medicationFromRow,
   medicationToRow,
+  notificationFromRow,
+  notificationToRow,
+  profileFromRow,
+  profileToRow,
   type TabName,
 } from "./schema";
 
@@ -27,7 +37,13 @@ const DATA_FILE = path.join(DATA_DIR, "medicontrol.json");
 type Tables = Record<TabName, string[][]>;
 
 function emptyTables(): Tables {
-  return { medications: [], doses: [], audit_log: [] };
+  return {
+    profile: [],
+    medications: [],
+    doses: [],
+    notifications: [],
+    audit_log: [],
+  };
 }
 
 /**
@@ -69,6 +85,16 @@ async function append(tab: TabName, rows: string[][]): Promise<void> {
   });
 }
 
+async function remove(tab: TabName, ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await enqueue(async () => {
+    const tables = await readTables();
+    const drop = new Set(ids);
+    tables[tab] = tables[tab].filter((row) => !drop.has(row[0]));
+    await writeTables(tables);
+  });
+}
+
 async function patch(
   tab: TabName,
   rows: string[][],
@@ -89,6 +115,19 @@ async function patch(
 export class LocalStore implements Store {
   readonly driver = "local" as const;
 
+  async listProfiles(): Promise<Profile[]> {
+    const tables = await readTables();
+    return tables.profile.map(profileFromRow);
+  }
+
+  async insertProfiles(items: Profile[]): Promise<void> {
+    await append("profile", items.map(profileToRow));
+  }
+
+  async updateProfiles(items: Profile[]): Promise<void> {
+    await patch("profile", items.map(profileToRow));
+  }
+
   async listMedications(): Promise<Medication[]> {
     const tables = await readTables();
     return tables.medications.map(medicationFromRow);
@@ -102,6 +141,10 @@ export class LocalStore implements Store {
     await patch("medications", items.map(medicationToRow));
   }
 
+  async deleteMedications(ids: string[]): Promise<void> {
+    await remove("medications", ids);
+  }
+
   async listDoses(): Promise<Dose[]> {
     const tables = await readTables();
     return tables.doses.map(doseFromRow);
@@ -113,6 +156,19 @@ export class LocalStore implements Store {
 
   async updateDoses(items: Dose[]): Promise<void> {
     await patch("doses", items.map(doseToRow));
+  }
+
+  async deleteDoses(ids: string[]): Promise<void> {
+    await remove("doses", ids);
+  }
+
+  async listNotifications(): Promise<AppNotification[]> {
+    const tables = await readTables();
+    return tables.notifications.map(notificationFromRow);
+  }
+
+  async insertNotifications(items: AppNotification[]): Promise<void> {
+    await append("notifications", items.map(notificationToRow));
   }
 
   async listAudit(): Promise<AuditEntry[]> {
