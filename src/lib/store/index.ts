@@ -12,12 +12,36 @@ import { readSheetsConfig, SheetsStore } from "./sheets";
  * setup de Google no esté listo.
  */
 
+/**
+ * ¿Estamos en un entorno serverless con el disco de sólo lectura?
+ *
+ * Vercel, Netlify y compañía sólo dejan escribir en /tmp, así que el driver
+ * local no puede existir ahí: fallaría al primer guardado con un error de
+ * permisos que no dice nada de la causa real.
+ */
+function isReadOnlyHosting(): boolean {
+  return Boolean(process.env.VERCEL || process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
 let instance: Store | null = null;
 
 export function getStore(): Store {
   if (instance) return instance;
 
   const config = readSheetsConfig();
+
+  if (!config && isReadOnlyHosting()) {
+    // Mejor fallar acá y con el motivo, que dejar que reviente adentro del
+    // driver local con un EROFS a mitad de una escritura.
+    throw new Error(
+      "MediControl está desplegado pero sin conexión a Google Sheets, y en este " +
+        "entorno no se puede escribir en disco. Cargá GOOGLE_SHEETS_SPREADSHEET_ID " +
+        "y GOOGLE_SERVICE_ACCOUNT_JSON en las variables de entorno del proyecto. " +
+        "Al pegar el JSON, no incluyas las comillas simples de los extremos: son " +
+        "sintaxis de shell, no parte del valor.",
+    );
+  }
+
   instance = config ? new SheetsStore(config) : new LocalStore();
   announce(instance.driver);
   return instance;

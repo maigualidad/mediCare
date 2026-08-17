@@ -144,6 +144,29 @@ Que sea instalable no la hace offline: la confirmación sin conexión (RF-3.9)
 necesita un service worker con cola de sincronización, y eso sigue fuera del
 alcance.
 
+## Desplegar
+
+En Vercel hay que cargar dos variables de entorno en el proyecto:
+
+```
+GOOGLE_SHEETS_SPREADSHEET_ID   el tramo de la URL entre /d/ y /edit
+GOOGLE_SERVICE_ACCOUNT_JSON    el JSON de la service account, en una línea
+```
+
+Al pegar el JSON, **sacá las comillas simples de los extremos**. En
+`.env.local` son sintaxis de shell, no parte del valor; si quedan, el JSON no
+parsea.
+
+Sin esas variables la app no arranca en el server, y falla diciendo por qué:
+el driver local necesita escribir en disco y en un entorno serverless el disco
+es de sólo lectura. En tu máquina, en cambio, sigue cayendo al archivo local
+sin problema.
+
+Si el repositorio no aparece en el importador de Vercel, es scoping de su app
+de GitHub: hay que estar en el scope personal —no en el del trabajo— y tener
+la app instalada en la cuenta **dueña** del repositorio. Ser colaborador no
+alcanza. Alternativa sin conectar Git: `npx vercel` desde la carpeta.
+
 ## Cómo está armado
 
 ```
