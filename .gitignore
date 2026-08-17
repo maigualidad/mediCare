@@ -1,0 +1,19 @@
+node_modules
+.next
+out
+build
+
+# Local data store (fallback driver) — contiene los datos de la demo
+.data
+
+# Credenciales — NUNCA commitear
+.env
+.env.local
+*-service-account*.json
+
+tsconfig.tsbuildinfo
+
+.DS_Store
+*.pem
+npm-debug.log*
+next-env.d.ts

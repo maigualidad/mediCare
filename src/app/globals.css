@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+/* ===========================================================================
+   Design tokens — MediControl
+   Fuente: design_handoff_medicontrol/README.md § Design Tokens
+   La escala default de Tailwind es demasiado chica para el rol paciente
+   (PRD RNF-1.1), por eso se redefine acá desde el token.
+   =========================================================================== */
+
+@theme {
+  /* --- Color ------------------------------------------------------------ */
+  --color-indigo-primary: #4c46e8;
+  --color-indigo-hover: #3a34c9;
+  --color-indigo-soft: #f1f1fe;
+  --color-indigo-border: #dcdbfa;
+  --color-lilac-progress: #c9c7fa;
+
+  --color-page-top: #e9eaff;
+  --color-page-bottom: #eff0ff;
+
+  --color-surface: #ffffff;
+  --color-surface-2: #fbfbff;
+  --color-surface-3: #f5f5ff;
+
+  --color-line: #efeff9;
+  --color-line-strong: #e7e7f5;
+  --color-line-sidebar: #eeeef8;
+  --color-line-track: #eeeef9;
+
+  --color-ink: #1b1b2f;
+  --color-ink-patient: #14142b;
+  --color-ink-2: #3d4160;
+  --color-ink-3: #5a5f7a;
+  --color-ink-4: #6a6f8c;
+  --color-ink-5: #8a8fa8;
+  --color-ink-muted: #9a9eb8;
+
+  --color-success: #0f9e7a;
+  --color-success-bg: #e4f6ef;
+
+  --color-amber: #f2b84b;
+  --color-amber-strong: #e08a2e;
+  --color-amber-ink: #b77a32;
+  --color-amber-ink-2: #8a5a16;
+  --color-amber-bg: #fff4e9;
+  --color-amber-bg-2: #fff7ee;
+  --color-amber-border: #f6dfc2;
+
+  --color-danger: #e5484d;
+  --color-danger-bg: #ffe9ea;
+  --color-danger-bg-2: #fff0f1;
+
+  /* --- Radios ----------------------------------------------------------- */
+  --radius-xs: 12px;
+  --radius-sm: 14px;
+  --radius-md: 16px;
+  --radius-lg: 18px;
+  --radius-xl: 20px;
+  --radius-2xl: 22px;
+  --radius-3xl: 24px;
+  --radius-4xl: 26px;
+  --radius-5xl: 28px;
+  --radius-6xl: 32px;
+
+  /* --- Sombras ---------------------------------------------------------- */
+  --shadow-shell: 0 30px 80px rgba(48, 42, 140, 0.14);
+  --shadow-card: 0 20px 50px rgba(48, 42, 140, 0.06);
+  --shadow-indigo: 0 10px 24px rgba(76, 70, 232, 0.28);
+  --shadow-indigo-lg: 0 12px 28px rgba(76, 70, 232, 0.24);
+  --shadow-success: 0 12px 28px rgba(15, 158, 122, 0.26);
+  --shadow-success-lg: 0 14px 32px rgba(15, 158, 122, 0.26);
+  --shadow-drawer: -20px 0 60px rgba(48, 42, 140, 0.18);
+
+  /* --- Tipografía ------------------------------------------------------- */
+  --font-sans: var(--font-poppins), Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Escala del cuidador */
+  --text-meta: 11.5px;
+  --text-meta-2: 12.5px;
+  --text-body-sm: 13px;
+  --text-body: 14px;
+  --text-body-strong: 15.5px;
+  --text-section: 19px;
+  --text-band: 21px;
+  --text-title: 34px;
+}
+
+/* ===========================================================================
+   Base
+   Va dentro de @layer base a propósito: las utilidades de Tailwind v4 viven
+   en su propia cascade layer, y cualquier regla sin layer les gana. Un `a {
+   color }` suelto acá haría que `text-white` no pinte nunca sobre un link.
+   =========================================================================== */
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--color-page-top);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  button {
+    font-family: inherit;
+  }
+
+  a {
+    color: var(--color-indigo-primary);
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--color-indigo-hover);
+  }
+
+  /* Foco visible en todo control accionable (WCAG 2.1 AA en el panel). */
+  :focus-visible {
+    outline: 3px solid var(--color-indigo-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Gradiente de página compartido por ambos roles */
+@layer components {
+  .page-gradient {
+    background: linear-gradient(
+      180deg,
+      var(--color-page-top) 0%,
+      var(--color-page-bottom) 100%
+    );
+  }
+}
+
+/* ===========================================================================
+   Placeholders de imagen
+   Las fotos reales las sube el cuidador (PRD RF-2.2). Mientras no haya foto,
+   se muestra el rayado del diseño en lugar de un hueco vacío.
+   =========================================================================== */
+
+@layer components {
+  .ph-stripe {
+    background: repeating-linear-gradient(
+      45deg,
+      #e6e6f6,
+      #e6e6f6 5px,
+      #f2f2fb 5px,
+      #f2f2fb 10px
+    );
+  }
+
+  .ph-stripe-lg {
+    background: repeating-linear-gradient(
+      45deg,
+      #e6e6f6,
+      #e6e6f6 8px,
+      #f4f4fc 8px,
+      #f4f4fc 16px
+    );
+  }
+
+  .ph-stripe-indigo {
+    background: repeating-linear-gradient(
+      45deg,
+      #dcdcf7,
+      #dcdcf7 5px,
+      #ededfb 5px,
+      #ededfb 10px
+    );
+  }
+
+  .ph-stripe-indigo-lg {
+    background: repeating-linear-gradient(
+      45deg,
+      #dcdcf7,
+      #dcdcf7 8px,
+      #ededfb 8px,
+      #ededfb 16px
+    );
+  }
+
+  /* Sobre fondo índigo (tarjeta del paciente y preview del alta) */
+  .ph-stripe-on-indigo {
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.22),
+      rgba(255, 255, 255, 0.22) 7px,
+      rgba(255, 255, 255, 0.08) 7px,
+      rgba(255, 255, 255, 0.08) 14px
+    );
+  }
+
+  .ph-stripe-on-indigo-sm {
+    background: repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.28),
+      rgba(255, 255, 255, 0.28) 6px,
+      rgba(255, 255, 255, 0.12) 6px,
+      rgba(255, 255, 255, 0.12) 12px
+    );
+  }
+}
+
+/* ===========================================================================
+   Accesibilidad
+   RNF-1.5: sin movimiento no iniciado por el usuario. La única transición
+   automática admitida es confirmado → reposo en la pantalla del paciente.
+   =========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
